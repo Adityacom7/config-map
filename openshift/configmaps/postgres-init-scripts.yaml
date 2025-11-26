@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init-scripts
+data:
+  init.sql: |-
+    -- Create replication user
+    CREATE ROLE replicator WITH REPLICATION PASSWORD 'replicapass' LOGIN;
+
+    -- Create application table
+    CREATE TABLE IF NOT EXISTS scan_results (
+        id SERIAL PRIMARY KEY,
+        client_id VARCHAR(255) NOT NULL,
+        scan_data JSONB NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_client_id ON scan_results(client_id);
+    CREATE INDEX IF NOT EXISTS idx_created_at ON scan_results(created_at DESC);
+
+  setup-master.sh: |-
+    #!/bin/bash
+    set -e
+
+    # Copy config files from mounted configMap into PGDATA
+    if [ -f /config/postgresql.conf ]; then
+      cp /config/postgresql.conf "$PGDATA/postgresql.conf"
+    fi
+    if [ -f /config/pg_hba.conf ]; then
+      cp /config/pg_hba.conf "$PGDATA/pg_hba.conf"
+    fi
+
+    chown -R postgres:postgres "$PGDATA"
+    chmod 0700 "$PGDATA"
+
+    echo "Master init script: copied configs to $PGDATA"

@@ -28,9 +28,52 @@ spec:
           volumeMounts:
             - name: slave-data
               mountPath: /var/lib/postgresql/data
+        - name: setup-standby
+          image: postgres:15
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              # run standby setup script via bash (ConfigMap files are not executable by default)
+              bash /scripts/setup-standby.sh
+          env:
+            - name: MASTER_HOST
+              value: postgres-master
+            - name: MASTER_PORT
+              value: "5432"
+            - name: REPLICATION_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secrets
+                  key: replication-user
+            - name: REPLICATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secrets
+                  key: replication-password
+            - name: PGDATA
+              value: /var/lib/postgresql/data
+          volumeMounts:
+            - name: slave-data
+              mountPath: /var/lib/postgresql/data
+            - name: slave-scripts
+              mountPath: /scripts
       containers:
         - name: postgres-slave
-          image: 291981657049.dkr.ecr.ap-south-1.amazonaws.com/postgres-slave:latest
+          image: postgres:15
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/bash
+            - -c
+            - |
+              # If setup-standby created a UID-specific data dir, use it as PGDATA
+              if [ -d /var/lib/postgresql/data/"$(id -u)" ]; then
+                export PGDATA=/var/lib/postgresql/data/"$(id -u)"
+              fi
+              # attempt permissive chown (may fail on some PVs)
+              chown -R "$(id -u)":"$(id -g)" "$PGDATA" 2>/dev/null || true
+              exec docker-entrypoint.sh postgres
           ports:
             - containerPort: 5432
           env:
@@ -62,3 +105,6 @@ spec:
       volumes:
         - name: slave-data
           emptyDir: {}
+        - name: slave-scripts
+          configMap:
+            name: postgres-slave-scripts

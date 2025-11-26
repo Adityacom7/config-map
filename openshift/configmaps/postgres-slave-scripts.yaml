@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-slave-scripts
+data:
+  setup-standby.sh: |-
+    #!/bin/bash
+    set -euo pipefail
+
+    CURRENT_UID=$(id -u 2>/dev/null || echo 0)
+    BASE_DATA_DIR=/var/lib/postgresql/data
+
+    if [ "$CURRENT_UID" -ne 0 ]; then
+      DATA_DIR="$BASE_DATA_DIR/$CURRENT_UID"
+    else
+      DATA_DIR="$BASE_DATA_DIR"
+    fi
+
+    mkdir -p "$DATA_DIR"
+    chown "$CURRENT_UID":"$CURRENT_UID" "$DATA_DIR" 2>/dev/null || true
+    chmod 0700 "$DATA_DIR" 2>/dev/null || true
+
+    echo "Using PGDATA=$DATA_DIR"
+
+    until pg_isready -h "$MASTER_HOST" -p "${MASTER_PORT}" -U "$REPLICATION_USER"; do
+      echo "Waiting for master database to be ready..."
+      sleep 2
+    done
+
+    export PGPASSWORD="${REPLICATION_PASSWORD}"
+
+    PGPASSWORD="$REPLICATION_PASSWORD" pg_basebackup -h "$MASTER_HOST" -D "$DATA_DIR" -U "$REPLICATION_USER" -v -P -W -R
+
+    touch "$DATA_DIR/standby.signal" 2>/dev/null || true
+
+    export PGDATA="$DATA_DIR"
+
+    echo "Standby basebackup complete"

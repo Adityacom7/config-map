@@ -13,10 +13,41 @@ spec:
         app: postgres-master
     spec:
       serviceAccountName: postgres-sa
+      initContainers:
+        - name: init-master-config
+          image: postgres:15
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -e
+              # copy config files into PGDATA
+              if [ -f /config/postgresql.conf ]; then
+                cp /config/postgresql.conf "$PGDATA/postgresql.conf"
+              fi
+              if [ -f /config/pg_hba.conf ]; then
+                cp /config/pg_hba.conf "$PGDATA/pg_hba.conf"
+              fi
+              # copy init.sql into entrypoint init dir
+              if [ -f /init/init.sql ]; then
+                cp /init/init.sql /docker-entrypoint-initdb.d/init.sql
+              fi
+              chown -R postgres:postgres "$PGDATA"
+              chmod 0700 "$PGDATA"
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data
+          volumeMounts:
+            - name: master-data
+              mountPath: /var/lib/postgresql/data
+            - name: master-config
+              mountPath: /config
+            - name: master-init-scripts
+              mountPath: /init
       containers:
         - name: postgres-master
-          image: 291981657049.dkr.ecr.ap-south-1.amazonaws.com/postgres-master:latest
-          imagePullPolicy: Always
+          image: postgres:15
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 5432
           env:
@@ -41,11 +72,19 @@ spec:
                   name: postgres-secrets
                   key: replication-password
             - name: PGDATA
-              value: /var/lib/postgresql/data/master
+              value: /var/lib/postgresql/data
           volumeMounts:
             - name: master-data
               mountPath: /var/lib/postgresql/data
+            - name: master-init-scripts
+              mountPath: /docker-entrypoint-initdb.d
       volumes:
         - name: master-data
           persistentVolumeClaim:
             claimName: postgres-master-pvc
+        - name: master-config
+          configMap:
+            name: postgres-master-config
+        - name: master-init-scripts
+          configMap:
+            name: postgres-init-scripts

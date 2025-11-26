@@ -5,8 +5,6 @@ COPY setup-standby.sh /setup-standby.sh
 
 # Make sure the script is executable
 RUN chmod +x /setup-standby.sh
-RUN chown -R 777 /var/lib/postgresql/data
-RUN chmod 777 /var/lib/postgresql/data
 
 
 # Pass through required environment variables (replication configuration)
@@ -20,3 +18,6 @@ ENV REPLICATION_PASSWORD=replicapass
 
 # Use the standby setup script as the entrypoint
 ENTRYPOINT ["/setup-standby.sh"]
+
+
+
